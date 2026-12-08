@@ -203,11 +203,11 @@ class RaporCalculationService
             ? round((float) $assessedComponents->avg('score'), 1) 
             : ($allSummativeSubs->isNotEmpty() ? round((float) $allSummativeSubs->avg('score'), 1) : null);
 
-        // 5. Calculate Nilai Akhir (final_score)
+        // 5. Calculate Nilai Akhir (final_score): 70% Sumatif TP + 30% SAS
         $finalScore = 0;
         if ($avgTp !== null) {
             if ($sasScore !== null && $sasScore !== '') {
-                $finalScore = (int) round(((float) $avgTp + (float) $sasScore) / 2);
+                $finalScore = (int) round(((float) $avgTp * 0.7) + ((float) $sasScore * 0.3));
             } else {
                 $finalScore = (int) round((float) $avgTp);
             }

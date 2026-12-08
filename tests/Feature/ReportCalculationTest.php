@@ -167,7 +167,7 @@ class ReportCalculationTest extends TestCase
         LmsSubmission::create(['assignment_id' => $asm3->id, 'student_id' => $this->student->id, 'score' => 75, 'submitted_at' => now()]);
 
         // 5. Final Score (SAS / ASAT) = 90
-        // Expected Nilai Akhir Rapor = round((80.0 + 90) / 2) = round(85.0) = 85
+        // Expected Nilai Akhir Rapor = round((80.0 * 0.7) + (90 * 0.3)) = round(56 + 27) = 83
         GradebookFinalScore::create([
             'subject_id'       => $this->subject->id,
             'school_class_id'  => $this->schoolClass->id,
@@ -183,7 +183,7 @@ class ReportCalculationTest extends TestCase
         $teacherResponse->assertStatus(200);
         $teacherResponse->assertInertia(fn (Assert $page) => $page
             ->component('gradebook/final-report')
-            ->where('reportData.0.final_score', 85)
+            ->where('reportData.0.final_score', 83)
             ->where('reportData.0.tp_average', 80)
             ->where('reportData.0.sas_score', 90)
             ->where('reportData.0.description', fn ($desc) => str_contains($desc, 'Berpikir Komputasional'))
@@ -194,7 +194,7 @@ class ReportCalculationTest extends TestCase
         $studentResponse->assertStatus(200);
         $studentResponse->assertInertia(fn (Assert $page) => $page
             ->component('gradebook/student')
-            ->where('report.0.average', 85)
+            ->where('report.0.average', 83)
             ->where('report.0.tp_average', 80)
             ->where('report.0.sas_score', 90)
             ->where('report.0.description', fn ($desc) => str_contains($desc, 'Berpikir Komputasional'))
@@ -205,7 +205,7 @@ class ReportCalculationTest extends TestCase
         $parentResponse->assertStatus(200);
         $parentResponse->assertInertia(fn (Assert $page) => $page
             ->component('parent/child')
-            ->where('report.0.average', 85)
+            ->where('report.0.average', 83)
             ->where('report.0.tp_average', 80)
             ->where('report.0.sas_score', 90)
             ->where('report.0.description', fn ($desc) => str_contains($desc, 'Berpikir Komputasional'))
