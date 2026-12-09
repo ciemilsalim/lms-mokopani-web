@@ -69,14 +69,19 @@ class LearningObjectiveController extends Controller
 
     public function store(Request $request)
     {
-        $teacher = Auth::user()->teacher;
+        $user = Auth::user();
+        $teacher = $user->teacher ?? \App\Models\Teacher::where('user_id', $user->id)->first();
+        if (!$teacher) {
+            abort(403, 'Akses khusus guru.');
+        }
+
         $activeYear = AcademicYear::getActive();
         $activeSemester = Semester::getActive();
 
         if ($request->boolean('is_batch')) {
             $validated = $request->validate([
                 'subject_id'         => 'required|exists:mysql_absensi.subjects,id',
-                'school_class_id'    => 'required|exists:mysql_absensi.school_classes,id',
+                'school_class_id'    => 'nullable|exists:mysql_absensi.school_classes,id',
                 'parent_id'          => 'nullable|exists:lms_learning_objectives,id',
                 'cp_id'              => 'nullable|exists:lms_capaian_pembelajaran,id',
                 'cp_ids'             => 'nullable|array',
@@ -89,21 +94,23 @@ class LearningObjectiveController extends Controller
                 'sub_tps.*.formulation_method' => 'required|in:direct,analysis,cross_element',
             ]);
 
+            $schoolClassId = $validated['school_class_id'] ?? null;
+
             foreach ($validated['sub_tps'] as $sub) {
                 $order = LmsLearningObjective::where('subject_id', $validated['subject_id'])
-                                    ->where('school_class_id', $validated['school_class_id'])
+                                    ->where('school_class_id', $schoolClassId)
                                     ->where('parent_id', $validated['parent_id'] ?? null)
                                     ->count() + 1;
 
                 $objective = LmsLearningObjective::create([
                     'subject_id'         => $validated['subject_id'],
-                    'school_class_id'    => $validated['school_class_id'],
+                    'school_class_id'    => $schoolClassId,
                     'teacher_id'         => $teacher->id,
                     'academic_year_id'   => $activeYear?->id,
                     'semester_id'        => $activeSemester?->id,
-                    'code'               => $sub['code'] ?: ('TP-' . $order),
+                    'code'               => !empty($sub['code']) ? $sub['code'] : ('TP-' . $order),
                     'description'        => $sub['description'],
-                    'cp_id'              => $validated['cp_id'],
+                    'cp_id'              => $validated['cp_id'] ?? null,
                     'competence'         => $sub['competence'] ?? null,
                     'content'            => $sub['content'] ?? null,
                     'formulation_method' => $sub['formulation_method'],
@@ -121,7 +128,7 @@ class LearningObjectiveController extends Controller
 
         $validated = $request->validate([
             'subject_id'         => 'required|exists:mysql_absensi.subjects,id',
-            'school_class_id'    => 'required|exists:mysql_absensi.school_classes,id',
+            'school_class_id'    => 'nullable|exists:mysql_absensi.school_classes,id',
             'code'               => 'nullable|string',
             'description'        => 'required|string',
             'cp_id'              => 'nullable|exists:lms_capaian_pembelajaran,id',
@@ -133,22 +140,24 @@ class LearningObjectiveController extends Controller
             'parent_id'          => 'nullable|exists:lms_learning_objectives,id',
         ]);
 
+        $schoolClassId = $validated['school_class_id'] ?? null;
+
         $order = LmsLearningObjective::where('subject_id', $validated['subject_id'])
-                            ->where('school_class_id', $validated['school_class_id'])
+                            ->where('school_class_id', $schoolClassId)
                             ->where('parent_id', $validated['parent_id'] ?? null)
                             ->count() + 1;
 
         $objective = LmsLearningObjective::create([
             'subject_id'         => $validated['subject_id'],
-            'school_class_id'    => $validated['school_class_id'],
+            'school_class_id'    => $schoolClassId,
             'teacher_id'         => $teacher->id,
             'academic_year_id'   => $activeYear?->id,
             'semester_id'        => $activeSemester?->id,
-            'code'               => $validated['code'] ?: ('TP-' . $order),
+            'code'               => !empty($validated['code']) ? $validated['code'] : ('TP-' . $order),
             'description'        => $validated['description'],
-            'cp_id'              => $validated['cp_id'],
-            'competence'         => $validated['competence'],
-            'content'            => $validated['content'],
+            'cp_id'              => $validated['cp_id'] ?? null,
+            'competence'         => $validated['competence'] ?? null,
+            'content'            => $validated['content'] ?? null,
             'formulation_method' => $validated['formulation_method'],
             'parent_id'          => $validated['parent_id'] ?? null,
             'order'              => $order,
@@ -171,7 +180,7 @@ class LearningObjectiveController extends Controller
 
         $validated = $request->validate([
             'subject_id'         => 'required|exists:mysql_absensi.subjects,id',
-            'school_class_id'    => 'required|exists:mysql_absensi.school_classes,id',
+            'school_class_id'    => 'nullable|exists:mysql_absensi.school_classes,id',
             'code'               => 'nullable|string',
             'description'        => 'required|string',
             'cp_id'              => 'nullable|exists:lms_capaian_pembelajaran,id',
@@ -185,7 +194,7 @@ class LearningObjectiveController extends Controller
 
         $objective->update([
             'subject_id'         => $validated['subject_id'],
-            'school_class_id'    => $validated['school_class_id'],
+            'school_class_id'    => $validated['school_class_id'] ?? null,
             'code'               => $validated['code'] ?? null,
             'description'        => $validated['description'],
             'cp_id'              => $validated['cp_id'] ?? null,
@@ -255,7 +264,8 @@ class LearningObjectiveController extends Controller
             'regenerate' => 'nullable|boolean',
         ]);
 
-        $teacher = Auth::user()->teacher;
+        $user = Auth::user();
+        $teacher = $user->teacher ?? \App\Models\Teacher::where('user_id', $user->id)->first();
         $method = $request->input('method');
         $cpId = $request->input('cp_id');
         $cpIds = $request->input('cp_ids', []);
@@ -266,10 +276,12 @@ class LearningObjectiveController extends Controller
             $cp = LmsCapaianPembelajaran::find($cpId);
             $rawSuggestions = $this->planningService->suggestDirectTp($cp->deskripsi, $regenerate);
             
-            $usedDescriptions = LmsLearningObjective::where('teacher_id', $teacher->id)
-                ->where('subject_id', $subjectId)
-                ->pluck('description')
-                ->toArray();
+            $usedDescriptions = $teacher
+                ? LmsLearningObjective::where('teacher_id', $teacher->id)
+                    ->where('subject_id', $subjectId)
+                    ->pluck('description')
+                    ->toArray()
+                : [];
 
             $suggestions = array_map(function($s) use ($usedDescriptions) {
                 return [
@@ -307,7 +319,11 @@ class LearningObjectiveController extends Controller
 
     public function autoSequence(Request $request)
     {
-        $teacher = Auth::user()->teacher;
+        $user = Auth::user();
+        $teacher = $user->teacher ?? \App\Models\Teacher::where('user_id', $user->id)->first();
+        if (!$teacher && $user->role !== 'admin') {
+            abort(403, 'Akses khusus guru.');
+        }
         $subjectId = $request->input('subject_id');
         $classId = $request->input('school_class_id');
         $method = $request->input('method', 'Otomatis');

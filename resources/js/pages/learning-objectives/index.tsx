@@ -44,7 +44,7 @@ interface Objective {
     description: string;
     subject_id: number;
     subject: { name: string };
-    school_class_id: number;
+    school_class_id?: number | null;
     cp_id?: number | null;
     capaian_pembelajaran?: CpItem | null;
     capaian_pembelajarans?: CpItem[];
@@ -125,9 +125,9 @@ export default function LearningObjectiveIndex({ objectives, subjects, cpList }:
         }
     }, [isAtpMode, objectives]);
 
-    const { data, setData, post, put, processing, reset, errors, clearErrors } = useForm({
+    const { data, setData, post, put, processing, reset, errors, clearErrors, transform } = useForm({
         subject_id: '',
-        school_class_id: '1', 
+        school_class_id: '', 
         code: '',
         description: '',
         cp_id: '',
@@ -198,7 +198,7 @@ export default function LearningObjectiveIndex({ objectives, subjects, cpList }:
         setEditingId(obj.id);
         setData({
             subject_id: obj.subject_id.toString(),
-            school_class_id: obj.school_class_id.toString(),
+            school_class_id: obj.school_class_id?.toString() || '',
             code: obj.code || '',
             description: obj.description,
             cp_id: obj.cp_id?.toString() || '',
@@ -206,6 +206,7 @@ export default function LearningObjectiveIndex({ objectives, subjects, cpList }:
             competence: obj.competence || '',
             content: obj.content || '',
             formulation_method: obj.formulation_method,
+            parent_id: obj.parent_id ?? null,
         });
         setActiveTab(obj.formulation_method);
         setSelectedCps(obj.capaian_pembelajarans?.map(cp => cp.id) || []);
@@ -225,14 +226,20 @@ export default function LearningObjectiveIndex({ objectives, subjects, cpList }:
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
-        const payload = { ...data, formulation_method: activeTab, cp_ids: selectedCps };
-        
+        transform((formData) => ({
+            ...formData,
+            school_class_id: formData.school_class_id || null,
+            cp_id: formData.cp_id || null,
+            formulation_method: activeTab,
+            cp_ids: selectedCps,
+        }));
+
         if (editingId) {
-            router.put(route('learning-objectives.update', editingId), payload, {
+            put(route('learning-objectives.update', editingId), {
                 onSuccess: () => { setShowModal(false); reset(); },
             });
         } else {
-            router.post(route('learning-objectives.store'), payload, {
+            post(route('learning-objectives.store'), {
                 onSuccess: () => { setShowModal(false); reset(); },
             });
         }
@@ -432,7 +439,7 @@ export default function LearningObjectiveIndex({ objectives, subjects, cpList }:
         router.post(route('learning-objectives.store'), {
             is_batch: true,
             subject_id: breakdownTarget.subject_id.toString(),
-            school_class_id: breakdownTarget.school_class_id.toString(),
+            school_class_id: breakdownTarget.school_class_id?.toString() || null,
             cp_id: breakdownTarget.cp_id?.toString() || '',
             cp_ids: breakdownTarget.capaian_pembelajarans?.map(cp => cp.id) || [],
             parent_id: breakdownTarget.id,
@@ -988,7 +995,12 @@ export default function LearningObjectiveIndex({ objectives, subjects, cpList }:
                                 </div>
                             </div>
                             
-                            <div className="shrink-0 p-4 sm:p-6 border-t border-border/40 bg-card z-10">
+                            <div className="shrink-0 p-4 sm:p-6 border-t border-border/40 bg-card z-10 space-y-2">
+                                {Object.keys(errors).length > 0 && (
+                                    <p className="text-xs text-destructive font-bold text-center">
+                                        {Object.values(errors)[0]}
+                                    </p>
+                                )}
                                 <button 
                                     type="submit"
                                     disabled={processing}
