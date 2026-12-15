@@ -808,51 +808,42 @@ class GradebookController extends Controller
             ->get();
 
         $submissions = LmsSubmission::whereIn('assignment_id', $assignments->pluck('id'))
-            ->get()
-            ->groupBy('student_id');
+            ->get();
 
-        $reportData = $students->map(function($student) use ($tps, $assignments, $submissions, $kktp) {
-            $studentSubmissions = $submissions->get($student->id, collect());
-            $totalSummative = 0;
-            $countSummative = 0;
+        $reportData = $students->map(function ($student) use ($tps, $assignments, $submissions, $kktp, $subject_id) {
+            $calc = $this->calculationService->calculateStudentSubjectReport(
+                $student->id,
+                $subject_id,
+                $tps,
+                $assignments,
+                $submissions,
+                null,
+                $kktp
+            );
+
+            $tpScoresById = collect($calc['tp_scores'])->keyBy('tp_id');
             $tpScores = [];
-
             foreach ($tps as $tp) {
-                $tpAssignment = $assignments->where('learning_objective_id', $tp->id)->first();
-                if (!$tpAssignment && $tp->parent_id) {
-                    $tpAssignment = $assignments->where('learning_objective_id', $tp->parent_id)->first();
-                }
-                $score = 0;
-
-                if ($tpAssignment) {
-                    $submission = $submissions->get($student->id)?->where('assignment_id', $tpAssignment->id)->first();
-                    $score = $submission?->score ?? 0;
-                }
-
-                $passed = $score >= $kktp;
+                $tpEntry = $tpScoresById->get($tp->id);
+                $score = $tpEntry && $tpEntry['score'] !== null ? (float) $tpEntry['score'] : 0;
                 $tpScores[$tp->id] = [
-                    'score' => $score,
-                    'passed' => $passed,
-                    'kktp' => $kktp,
+                    'score'  => $score,
+                    'passed' => $score >= $kktp,
+                    'kktp'   => $kktp,
                 ];
-
-                if ($score > 0) {
-                    $totalSummative += $score;
-                    $countSummative++;
-                }
             }
 
-            $finalScore = $countSummative > 0 ? round($totalSummative / $countSummative) : 0;
-            $passedCount = collect($tpScores)->filter(fn($s) => $s['passed'])->count();
+            $finalScore = $calc['tp_average'] !== null ? round($calc['tp_average']) : 0;
+            $passedCount = collect($tpScores)->filter(fn ($s) => $s['passed'])->count();
 
             return [
-                'student_id'    => $student->id,
-                'student_name'  => $student->name,
-                'tp_scores'     => $tpScores,
-                'final_score'   => $finalScore,
-                'passed_tps'    => $passedCount,
-                'total_tps'     => $tps->count(),
-                'competence'    => $finalScore >= $kktp ? 'Kompeten' : 'Belum Kompeten',
+                'student_id'     => $student->id,
+                'student_name'   => $student->name,
+                'tp_scores'      => $tpScores,
+                'final_score'    => $finalScore,
+                'passed_tps'     => $passedCount,
+                'total_tps'      => $tps->count(),
+                'competence'     => $finalScore >= $kktp ? 'Kompeten' : 'Belum Kompeten',
                 'needs_remedial' => $finalScore > 0 && $finalScore < $kktp,
             ];
         });

@@ -166,15 +166,14 @@ class RaporCalculationService
                 $mappedAssignmentIds->push($id);
             }
 
-            $tpSubs = $studentSubmissions->whereIn('assignment_id', $tpAssignments->pluck('id'))
-                ->filter(fn($s) => $s->score !== null && $s->score !== '');
-
             $hasAssignment = $tpAssignments->isNotEmpty();
             $score = null;
-            if ($tpSubs->isNotEmpty()) {
-                $score = round((float) $tpSubs->avg('score'), 1);
-            } elseif ($hasAssignment) {
-                $score = 0;
+            if ($hasAssignment) {
+                $totalScore = $tpAssignments->sum(function ($asm) use ($studentSubmissions) {
+                    $sub = $studentSubmissions->where('assignment_id', $asm->id)->first();
+                    return ($sub && $sub->score !== null && $sub->score !== '') ? (float) $sub->score : 0.0;
+                });
+                $score = round($totalScore / $tpAssignments->count(), 1);
             }
 
             return [
@@ -197,9 +196,11 @@ class RaporCalculationService
             foreach ($unmappedAssignments->groupBy(fn ($a) => $a->learning_objective_id ?: 'asm_' . $a->id) as $groupKey => $groupAssignments) {
                 $first = $groupAssignments->first();
                 $tpObj = $first->learning_objective_id ? $unmappedTpsById->get($first->learning_objective_id) : null;
-                $groupSubs = $studentSubmissions->whereIn('assignment_id', $groupAssignments->pluck('id'))
-                    ->filter(fn ($s) => $s->score !== null && $s->score !== '');
-                $score = $groupSubs->isNotEmpty() ? round((float) $groupSubs->avg('score'), 1) : 0;
+                $totalGroupScore = $groupAssignments->sum(function ($asm) use ($studentSubmissions) {
+                    $sub = $studentSubmissions->where('assignment_id', $asm->id)->first();
+                    return ($sub && $sub->score !== null && $sub->score !== '') ? (float) $sub->score : 0.0;
+                });
+                $score = round($totalGroupScore / $groupAssignments->count(), 1);
 
                 $tpScoresList->push([
                     'tp_id'          => $tpObj ? $tpObj->id : ('asm_' . $first->id),
@@ -210,6 +211,29 @@ class RaporCalculationService
                 ]);
             }
         }
+
+        // Merge duplicate TP entries that share the same non-generic TP code (e.g. multiple "TP 3.2" rows)
+        $tpScoresList = $tpScoresList->groupBy(function ($item) {
+            $code = trim((string) ($item['code'] ?? ''));
+            $norm = preg_replace('/[\s\-_]+/', '', mb_strtolower($code));
+            if ($norm !== '' && !in_array($norm, ['tp', 'sumatif'], true)) {
+                return 'code:' . $norm;
+            }
+            return 'id:' . $item['tp_id'];
+        })->map(function ($group) {
+            if ($group->count() === 1) {
+                return $group->first();
+            }
+            $first = $group->first();
+            $assignedItems = $group->filter(fn ($i) => !empty($i['has_assignment']) && $i['score'] !== null);
+            return [
+                'tp_id'          => $first['tp_id'],
+                'code'           => $first['code'],
+                'description'    => $first['description'],
+                'score'          => $assignedItems->isNotEmpty() ? round((float) $assignedItems->avg('score'), 1) : null,
+                'has_assignment' => $assignedItems->isNotEmpty(),
+            ];
+        })->values();
 
         // 3. Filter evaluated components (have assignments and evaluated score)
         $assessedComponents = $tpScoresList->filter(fn($item) => $item['has_assignment'] && $item['score'] !== null);

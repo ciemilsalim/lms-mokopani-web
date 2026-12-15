@@ -274,4 +274,114 @@ class RaporAdjustmentTest extends TestCase
             $this->assertStringNotContainsString('db_absen.', $q['query']);
         }
     }
+
+    public function test_total_sumatif_averages_per_tp_first_then_averages_across_tps_in_gradebook_and_rapor(): void
+    {
+        $user = User::factory()->create(['role' => 'student']);
+        $student = Student::create([
+            'user_id'         => $user->id,
+            'name'            => 'Siswa Multi TP',
+            'nis'             => '0055667788',
+            'unique_id'       => uniqid('stu_'),
+            'school_class_id' => $this->schoolClass->id,
+        ]);
+
+        $tp31 = LmsLearningObjective::create([
+            'subject_id'       => $this->subject->id,
+            'school_class_id'  => $this->schoolClass->id,
+            'teacher_id'       => $this->teacher->id,
+            'academic_year_id' => $this->year->id,
+            'semester_id'      => $this->semester->id,
+            'code'             => 'TP 3.1',
+            'description'      => 'Memahami konsep dasar',
+            'order'            => 1,
+        ]);
+
+        $tp32 = LmsLearningObjective::create([
+            'subject_id'       => $this->subject->id,
+            'school_class_id'  => $this->schoolClass->id,
+            'teacher_id'       => $this->teacher->id,
+            'academic_year_id' => $this->year->id,
+            'semester_id'      => $this->semester->id,
+            'code'             => 'TP 3.2',
+            'description'      => 'Menerapkan proyek lanjutan',
+            'order'            => 2,
+        ]);
+
+        $asm31 = LmsAssignment::create([
+            'teacher_id'            => $this->teacher->id,
+            'subject_id'            => $this->subject->id,
+            'learning_objective_id' => $tp31->id,
+            'academic_year_id'      => $this->year->id,
+            'semester_id'           => $this->semester->id,
+            'title'                 => 'TP 3.1 Tes Tulis',
+            'description'           => 'Tes Tulis TP 3.1',
+            'assessment_type'       => 'summative',
+            'max_points'            => 100,
+        ]);
+        $asm31->schoolClasses()->attach($this->schoolClass->id);
+
+        $asm32a = LmsAssignment::create([
+            'teacher_id'            => $this->teacher->id,
+            'subject_id'            => $this->subject->id,
+            'learning_objective_id' => $tp32->id,
+            'academic_year_id'      => $this->year->id,
+            'semester_id'           => $this->semester->id,
+            'title'                 => 'TP 3.2 Tes Lisan Sumatif',
+            'description'           => 'Tes Lisan TP 3.2',
+            'assessment_type'       => 'summative',
+            'max_points'            => 100,
+        ]);
+        $asm32a->schoolClasses()->attach($this->schoolClass->id);
+
+        $asm32b = LmsAssignment::create([
+            'teacher_id'            => $this->teacher->id,
+            'subject_id'            => $this->subject->id,
+            'learning_objective_id' => $tp32->id,
+            'academic_year_id'      => $this->year->id,
+            'semester_id'           => $this->semester->id,
+            'title'                 => 'TP 3.2 Penilaian Projek',
+            'description'           => 'Penilaian Projek TP 3.2',
+            'assessment_type'       => 'summative',
+            'max_points'            => 100,
+        ]);
+        $asm32b->schoolClasses()->attach($this->schoolClass->id);
+
+        LmsSubmission::create([
+            'assignment_id' => $asm31->id,
+            'student_id'    => $student->id,
+            'score'         => 60,
+            'submitted_at'  => now(),
+        ]);
+        LmsSubmission::create([
+            'assignment_id' => $asm32a->id,
+            'student_id'    => $student->id,
+            'score'         => 80,
+            'submitted_at'  => now(),
+        ]);
+        LmsSubmission::create([
+            'assignment_id' => $asm32b->id,
+            'student_id'    => $student->id,
+            'score'         => 100,
+            'submitted_at'  => now(),
+        ]);
+
+        $service = app(\App\Services\RaporCalculationService::class);
+        $tps = $service->getEvaluatedTpsForClass($this->subject->id, $this->schoolClass->id, $this->year, $this->semester);
+        $assignments = LmsAssignment::where('subject_id', $this->subject->id)->where('assessment_type', 'summative')->get();
+        $submissions = LmsSubmission::where('student_id', $student->id)->get();
+
+        // TP 3.1 = 60, TP 3.2 = (80 + 100)/2 = 90 => Total Sumatif = (60 + 90)/2 = 75 (NOT (60+80+100)/3 = 80)
+        $calc = $service->calculateStudentSubjectReport($student->id, $this->subject->id, $tps, $assignments, $submissions, null, 70);
+        $this->assertEquals(75.0, $calc['tp_average']);
+        $this->assertEquals(75, $calc['final_score']);
+
+        // Also check when 1 assignment in TP 3.2 is unsubmitted (counts as 0):
+        // TP 3.1 = 60, TP 3.2 = (80 + 0)/2 = 40 => Total Sumatif = (60 + 40)/2 = 50
+        LmsSubmission::where('assignment_id', $asm32b->id)->where('student_id', $student->id)->delete();
+        $submissionsAfterDelete = LmsSubmission::where('student_id', $student->id)->get();
+        $calcMissing = $service->calculateStudentSubjectReport($student->id, $this->subject->id, $tps, $assignments, $submissionsAfterDelete, null, 70);
+        $this->assertEquals(50.0, $calcMissing['tp_average']);
+        $this->assertEquals(50, $calcMissing['final_score']);
+    }
 }

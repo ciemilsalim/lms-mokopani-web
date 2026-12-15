@@ -129,15 +129,14 @@ class RaporDescriptionService
                 $mappedAssignmentIds->push($id);
             }
 
-            $tpSubs = $studentSubmissions->whereIn('assignment_id', $tpAssignments->pluck('id'))
-                ->filter(fn ($s) => $s->score !== null && $s->score !== '');
-
             $hasAssignment = $tpAssignments->isNotEmpty();
             $score = null;
-            if ($tpSubs->isNotEmpty()) {
-                $score = round((float) $tpSubs->avg('score'), 1);
-            } elseif ($hasAssignment) {
-                $score = 0;
+            if ($hasAssignment) {
+                $totalScore = $tpAssignments->sum(function ($asm) use ($studentSubmissions) {
+                    $sub = $studentSubmissions->where('assignment_id', $asm->id)->first();
+                    return ($sub && $sub->score !== null && $sub->score !== '') ? (float) $sub->score : 0.0;
+                });
+                $score = round($totalScore / $tpAssignments->count(), 1);
             }
 
             return [
