@@ -90,5 +90,9 @@ class RaporDescriptionTest extends TestCase
             'Mempresentasikan hasil observasi',
             LmsLearningObjective::cleanCompetencyText('Uji Kinerja - Mempresentasikan hasil observasi')
         );
+        $this->assertSame(
+            'Jaringan Komputer',
+            LmsLearningObjective::cleanCompetencyText('Tes Sumatif: Jaringan Komputer')
+        );
     }
 }

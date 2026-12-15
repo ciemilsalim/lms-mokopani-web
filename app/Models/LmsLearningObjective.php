@@ -79,7 +79,7 @@ class LmsLearningObjective extends Model
     {
         $cleaned = trim(preg_replace('/\s+/', ' ', strip_tags((string) $text)));
         $cleaned = preg_replace(
-            '/^(uji\s+kinerja|tes\s+lisan(\s+sumatif)?|tes\s+tulis(\s+sumatif)?|penilaian\s+projek|penilaian\s+proyek|penilaian\s+praktik|asesmen\s+sumatif|sumatif(\s+tp[-\s]*[\d.]+)?|ulangan\s+harian|observasi|portofolio)\s*[:\-–]\s*/i',
+            '/^(uji\s+kinerja|tes\s+lisan(\s+sumatif)?|tes\s+tulis(\s+sumatif)?|tes\s+sumatif|penilaian\s+sumatif|penilaian\s+projek|penilaian\s+proyek|penilaian\s+praktik|asesmen\s+sumatif|sumatif(\s+tp[-\s]*[\d.]+)?|ulangan\s+harian|observasi|portofolio)\s*[:\-–]\s*/i',
             '',
             $cleaned
         );

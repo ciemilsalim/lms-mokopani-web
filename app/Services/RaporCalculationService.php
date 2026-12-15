@@ -61,7 +61,7 @@ class RaporCalculationService
         // 1. TPs explicitly assigned to this class
         $classSpecificTps = $allTps->where('school_class_id', $classId);
 
-        // 2. TPs used in any assignments for this class
+        // 2. TPs used in any assignments for this class (include even if TP's school_class_id/period differs)
         $classAssignmentTpIds = LmsAssignment::where('subject_id', $subjectId)
             ->whereHas('schoolClasses', function ($q) use ($classId) {
                 $q->where('school_classes.id', $classId);
@@ -69,6 +69,15 @@ class RaporCalculationService
             ->pluck('learning_objective_id')
             ->filter()
             ->unique();
+
+        $missingTpIds = $classAssignmentTpIds->diff($allTps->pluck('id'));
+        if ($missingTpIds->isNotEmpty()) {
+            $extraTps = LmsLearningObjective::with(['subObjectives'])
+                ->whereIn('id', $missingTpIds)
+                ->get();
+            $allTps = $allTps->merge($extraTps)->unique('id');
+        }
+
         $assignmentTps = $allTps->whereIn('id', $classAssignmentTpIds);
 
         if ($classSpecificTps->isNotEmpty() || $assignmentTps->isNotEmpty()) {
@@ -179,18 +188,27 @@ class RaporCalculationService
 
         // 2. Capture any standalone summative assignments not linked to any evaluated TP
         $unmappedAssignments = $summativeAssignments->whereNotIn('id', $mappedAssignmentIds->unique());
-        foreach ($unmappedAssignments as $unmapped) {
-            $unmappedSubs = $studentSubmissions->where('assignment_id', $unmapped->id)
-                ->filter(fn($s) => $s->score !== null && $s->score !== '');
-            $score = $unmappedSubs->isNotEmpty() ? round((float) $unmappedSubs->avg('score'), 1) : 0;
+        if ($unmappedAssignments->isNotEmpty()) {
+            $unmappedTpIds = $unmappedAssignments->pluck('learning_objective_id')->filter()->unique();
+            $unmappedTpsById = $unmappedTpIds->isNotEmpty()
+                ? LmsLearningObjective::whereIn('id', $unmappedTpIds)->get()->keyBy('id')
+                : collect();
 
-            $tpScoresList->push([
-                'tp_id'          => 'asm_' . $unmapped->id,
-                'code'           => 'Sumatif',
-                'description'    => $unmapped->title,
-                'score'          => $score,
-                'has_assignment' => true,
-            ]);
+            foreach ($unmappedAssignments->groupBy(fn ($a) => $a->learning_objective_id ?: 'asm_' . $a->id) as $groupKey => $groupAssignments) {
+                $first = $groupAssignments->first();
+                $tpObj = $first->learning_objective_id ? $unmappedTpsById->get($first->learning_objective_id) : null;
+                $groupSubs = $studentSubmissions->whereIn('assignment_id', $groupAssignments->pluck('id'))
+                    ->filter(fn ($s) => $s->score !== null && $s->score !== '');
+                $score = $groupSubs->isNotEmpty() ? round((float) $groupSubs->avg('score'), 1) : 0;
+
+                $tpScoresList->push([
+                    'tp_id'          => $tpObj ? $tpObj->id : ('asm_' . $first->id),
+                    'code'           => $tpObj?->code ?: 'Sumatif',
+                    'description'    => $tpObj?->description ?: $first->title,
+                    'score'          => $score,
+                    'has_assignment' => true,
+                ]);
+            }
         }
 
         // 3. Filter evaluated components (have assignments and evaluated score)
