@@ -26,10 +26,15 @@ import {
 interface ReportRow {
     nis: string;
     name: string;
+    original_score?: number;
     final_score: number;
+    is_adjusted?: boolean;
+    adjustment_reason?: string | null;
     tp_average?: number | null;
     sas_score?: number | null;
     description: string;
+    highest_description?: string;
+    lowest_description?: string;
     tp_scores?: { code: string; description: string; score: number | null; has_assignment?: boolean }[];
 }
 
@@ -157,6 +162,13 @@ export default function FinalReport({
                                     <Award className="h-4 w-4" />
                                     <span>Rapor Akhir</span>
                                 </div>
+                                <Link
+                                    href={route('rapor.adjustment.index', { class_id, subject_id })}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-card/50 transition cursor-pointer"
+                                >
+                                    <Sparkles className="h-4 w-4 text-amber-500" />
+                                    <span>Katrol Nilai</span>
+                                </Link>
                             </div>
                         )}
 

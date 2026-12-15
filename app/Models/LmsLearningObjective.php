@@ -70,4 +70,25 @@ class LmsLearningObjective extends Model
     {
         return $this->hasMany(self::class, 'parent_id')->orderBy('order');
     }
+
+    /**
+     * Strip assessment-type prefixes (e.g. "Uji Kinerja:", "Tes Lisan Sumatif:")
+     * to produce clean standard competency text for e-Rapor descriptions.
+     */
+    public static function cleanCompetencyText(?string $text): string
+    {
+        $cleaned = trim(preg_replace('/\s+/', ' ', strip_tags((string) $text)));
+        $cleaned = preg_replace(
+            '/^(uji\s+kinerja|tes\s+lisan(\s+sumatif)?|tes\s+tulis(\s+sumatif)?|penilaian\s+projek|penilaian\s+proyek|penilaian\s+praktik|asesmen\s+sumatif|sumatif(\s+tp[-\s]*[\d.]+)?|ulangan\s+harian|observasi|portofolio)\s*[:\-–]\s*/i',
+            '',
+            $cleaned
+        );
+
+        return rtrim(trim((string) $cleaned), '.');
+    }
+
+    public function getCleanCompetencyAttribute(): string
+    {
+        return self::cleanCompetencyText($this->description);
+    }
 }

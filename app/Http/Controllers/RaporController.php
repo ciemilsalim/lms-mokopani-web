@@ -9,6 +9,7 @@ use App\Models\LmsLearningObjective;
 use App\Models\LmsP5Dimensi;
 use App\Models\LmsP5Project;
 use App\Models\LmsP5ProjectScore;
+use App\Models\LmsRaporAdjustment;
 use App\Models\LmsSubmission;
 use App\Models\SchoolClass;
 use App\Models\Semester;
@@ -101,6 +102,13 @@ class RaporController extends Controller
             ->get()
             ->keyBy('student_id');
 
+        $raporAdjustments = LmsRaporAdjustment::where('subject_id', $subjectId)
+            ->where('school_class_id', $classId)
+            ->where('academic_year_id', $activeYear?->id)
+            ->where('semester_id', $activeSemester?->id)
+            ->get()
+            ->keyBy('student_id');
+
         $attendancesQuery = SubjectAttendance::with(['schedule.teachingAssignment'])
             ->whereIn('student_id', $students->pluck('id'));
 
@@ -146,7 +154,7 @@ class RaporController extends Controller
 
         $kktp = get_kktp($subjectId);
 
-        $reportData = $students->map(function ($student) use ($assignments, $submissions, $tps, $finalScores, $attendances, $subjectId, $classId, $allP5Scores, $kktp) {
+        $reportData = $students->map(function ($student) use ($assignments, $submissions, $tps, $finalScores, $raporAdjustments, $attendances, $subjectId, $classId, $allP5Scores, $kktp) {
             $calc = app(RaporCalculationService::class)->calculateStudentSubjectReport(
                 $student->id,
                 $subjectId,
@@ -156,6 +164,10 @@ class RaporController extends Controller
                 $finalScores->get($student->id)?->score,
                 $kktp
             );
+
+            $adjustment = $raporAdjustments->get($student->id);
+            $effectiveFinalScore = $adjustment ? $adjustment->adjusted_score : $calc['final_score'];
+            $isAdjusted = $adjustment && ((float) $adjustment->adjusted_score !== (float) $calc['final_score']);
 
             $studentAttendances = $attendances->get($student->id, collect());
             $subjectAttendances = $studentAttendances->filter(function ($a) use ($subjectId, $classId) {
@@ -180,9 +192,14 @@ class RaporController extends Controller
                 'name'           => $student->name,
                 'tp_scores'      => $calc['tp_scores'],
                 'average'        => $calc['tp_average'],
-                'sas_score'      => $calc['sas_score'],
-                'final_score'    => $calc['final_score'],
-                'description'    => $calc['description'],
+                'sas_score'           => $calc['sas_score'],
+                'original_score'      => $calc['final_score'],
+                'final_score'         => $effectiveFinalScore,
+                'is_adjusted'         => $isAdjusted,
+                'adjustment_reason'   => $adjustment?->reason,
+                'description'         => $calc['description'],
+                'highest_description' => $calc['highest_description'] ?? '',
+                'lowest_description'  => $calc['lowest_description'] ?? '',
                 'total_meetings' => $totalMeetings,
                 'present'        => $hadirCount,
                 'sick'           => $sakitCount,

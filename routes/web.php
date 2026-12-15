@@ -271,6 +271,14 @@ Route::middleware(['auth'])->group(function () {
         Route::get('rapor/preview', [RaporController::class, 'preview'])->name('rapor.preview');
         Route::get('rapor/download', [RaporController::class, 'download'])->name('rapor.download');
 
+        // Katrol Nilai & Ekspor e-Rapor
+        Route::get('rapor/adjustment', [\App\Http\Controllers\RaporAdjustmentController::class, 'index'])->name('rapor.adjustment.index');
+        Route::post('rapor/adjustment/preview', [\App\Http\Controllers\RaporAdjustmentController::class, 'preview'])->name('rapor.adjustment.preview');
+        Route::post('rapor/adjustment/apply', [\App\Http\Controllers\RaporAdjustmentController::class, 'apply'])->name('rapor.adjustment.apply');
+        Route::post('rapor/adjustment/reset', [\App\Http\Controllers\RaporAdjustmentController::class, 'reset'])->name('rapor.adjustment.reset');
+        Route::get('rapor/adjustment/export-excel', [\App\Http\Controllers\RaporAdjustmentController::class, 'exportExcel'])->name('rapor.adjustment.export-excel');
+        Route::post('rapor/adjustment/sync-students', [\App\Http\Controllers\RaporAdjustmentController::class, 'syncStudents'])->name('rapor.adjustment.sync-students');
+
         // Pengumuman CRUD
         Route::post('announcements', [AnnouncementController::class, 'store'])->name('announcements.store');
         Route::get('announcements/{announcement}/edit', [AnnouncementController::class, 'edit'])->name('announcements.edit');

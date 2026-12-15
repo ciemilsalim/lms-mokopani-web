@@ -174,7 +174,13 @@ class GradebookController extends Controller
             ->where('semester_id', $activeSemester?->id)
             ->get();
 
-        $summativeAssignments = $allAssignments->where('assessment_type', 'summative')->sortBy('id')->values();
+        $summativeAssignments = $allAssignments->where('assessment_type', 'summative')
+            ->sortBy([
+                ['learning_objective_id', 'asc'],
+                ['created_at', 'asc'],
+                ['id', 'asc'],
+            ])
+            ->values();
         $initialAssignments = $allAssignments->where('assessment_type', 'initial')->sortBy('id')->values();
         $formativeAssignments = $allAssignments->where('assessment_type', 'formative')->sortBy('id')->values();
 
@@ -188,38 +194,15 @@ class GradebookController extends Controller
             $tpObj = $asm->learningObjective;
             $tpCode = $tpObj?->code ?: ('Sumatif ' . ($summativeColumns->count() + 1));
             $summativeColumns->push([
-                'key'           => 'asm_' . $asm->id,
-                'assignment_id' => $asm->id,
-                'tp_id'         => $tpObj?->id ?? $asm->id,
-                'title'         => $asm->title,
-                'tp'            => $tpCode,
-                'tp_desc'       => $tpObj?->description ?: $asm->description,
-                'type'          => 'assignment',
+                'key'                   => 'asm_' . $asm->id,
+                'assignment_id'         => $asm->id,
+                'learning_objective_id' => $asm->learning_objective_id,
+                'tp_id'                 => $tpObj?->id ?? $asm->id,
+                'title'                 => $asm->title,
+                'tp'                    => $tpCode,
+                'tp_desc'               => $tpObj?->description ?: $asm->description,
+                'type'                  => 'assignment',
             ]);
-        }
-
-        // TP yang belum ada penugasan asesmen sumatifnya ditampilkan sebagai kolom target kurikulum (placeholder)
-        $coveredTpIds = $summativeAssignments->pluck('learning_objective_id')->filter()->unique();
-        foreach ($tps as $tp) {
-            $isCovered = $coveredTpIds->contains($tp->id);
-            if (!$isCovered && $tp->parent_id) {
-                $isCovered = $coveredTpIds->contains($tp->parent_id);
-            }
-            if (!$isCovered && $tp->subObjectives && $tp->subObjectives->isNotEmpty()) {
-                $isCovered = $coveredTpIds->intersect($tp->subObjectives->pluck('id'))->isNotEmpty();
-            }
-
-            if (!$isCovered) {
-                $summativeColumns->push([
-                    'key'           => 'tp_' . $tp->id,
-                    'assignment_id' => null,
-                    'tp_id'         => $tp->id,
-                    'title'         => 'Sumatif',
-                    'tp'            => $tp->code ?: ('TP ' . ($summativeColumns->count() + 1)),
-                    'tp_desc'       => $tp->description,
-                    'type'          => 'tp',
-                ]);
-            }
         }
 
         // 5. Ambil semua siswa di kelas ini
@@ -229,7 +212,7 @@ class GradebookController extends Controller
         $submissions = LmsSubmission::whereIn('assignment_id', $allAssignments->pluck('id'))->get();
         $submissionsByKey = $submissions->keyBy(fn($sub) => $sub->student_id . '_' . $sub->assignment_id);
 
-        // 7. Load existing final scores
+        // 7. Load existing final scores & rapor adjustments
         $finalScores = GradebookFinalScore::where('subject_id', $subjectId)
             ->where('school_class_id', $classId)
             ->where('academic_year_id', $activeYear?->id)
@@ -237,8 +220,15 @@ class GradebookController extends Controller
             ->get()
             ->keyBy('student_id');
 
+        $raporAdjustments = \App\Models\LmsRaporAdjustment::where('subject_id', $subjectId)
+            ->where('school_class_id', $classId)
+            ->where('academic_year_id', $activeYear?->id)
+            ->where('semester_id', $activeSemester?->id)
+            ->get()
+            ->keyBy('student_id');
+
         // 8. Format data nilai per siswa
-        $gradeData = $students->map(function ($student) use ($summativeColumns, $summativeAssignments, $initialAssignments, $formativeAssignments, $submissionsByKey, $finalScores, $subjectId, $tps, $submissions) {
+        $gradeData = $students->map(function ($student) use ($summativeColumns, $summativeAssignments, $initialAssignments, $formativeAssignments, $submissionsByKey, $finalScores, $raporAdjustments, $subjectId, $tps, $submissions) {
             $summativeScores = $summativeColumns->map(function ($col) use ($student, $submissionsByKey) {
                 if ($col['type'] === 'assignment' && $col['assignment_id']) {
                     $sub = $submissionsByKey->get($student->id . '_' . $col['assignment_id']);
@@ -332,30 +322,37 @@ class GradebookController extends Controller
             $average = $reportCalc['tp_average'] ?? 0;
             $totalSumatif = $reportCalc['tp_average'] !== null ? round($reportCalc['tp_average']) : 0;
             $description = $reportCalc['description'];
+            $adjustment = $raporAdjustments->get($student->id);
+            $effectiveFinalScore = $adjustment ? $adjustment->adjusted_score : $reportCalc['final_score'];
 
             return [
-                'student_id'    => $student->id,
-                'student_name'  => $student->name,
-                'student_nis'   => $student->nis ?? '-',
-                'summative'     => $summativeScores,
-                'initial'       => $initialScores,
-                'formative'     => $formativeScores,
-                'total_sumatif' => $totalSumatif,
-                'sumatif_akhir' => $reportCalc['sas_score'] ?? 0,
-                'average'       => $average,
-                'final_score'   => $reportCalc['final_score'],
-                'description'   => $description,
+                'student_id'        => $student->id,
+                'student_name'      => $student->name,
+                'student_nis'       => $student->nis ?? '-',
+                'summative'         => $summativeScores,
+                'initial'           => $initialScores,
+                'formative'         => $formativeScores,
+                'total_sumatif'     => $totalSumatif,
+                'sumatif_akhir'     => $reportCalc['sas_score'] ?? 0,
+                'average'           => $average,
+                'original_score'    => $reportCalc['final_score'],
+                'final_score'       => $effectiveFinalScore,
+                'is_adjusted'       => $adjustment && ((float) $adjustment->adjusted_score !== (float) $reportCalc['final_score']),
+                'adjustment_reason' => $adjustment?->reason,
+                'description'       => $description,
             ];
         });
 
         return Inertia::render('gradebook/show', [
             'summative_headers' => $summativeColumns->values()->map(fn($col) => [
-                'id'             => $col['key'],
-                'title'          => $col['title'],
-                'tp'             => $col['tp'],
-                'tp_desc'        => $col['tp_desc'],
-                'type'           => $col['type'],
-                'has_assignment' => ($col['type'] === 'assignment'),
+                'id'                    => $col['key'],
+                'learning_objective_id' => $col['learning_objective_id'],
+                'tp_code'               => $col['tp'],
+                'title'                 => $col['title'],
+                'tp'                    => $col['tp'],
+                'tp_desc'               => $col['tp_desc'],
+                'type'                  => $col['type'],
+                'has_assignment'        => ($col['type'] === 'assignment'),
             ]),
             'initial_headers'   => $initialAssignments->values()->map(fn($a) => ['id' => $a->id, 'title' => $a->title, 'type' => $a->assessment_type]),
             'formative_headers' => $formativeAssignments->values()->map(fn($a) => ['id' => $a->id, 'title' => $a->title, 'type' => $a->assessment_type]),
@@ -442,8 +439,15 @@ class GradebookController extends Controller
 
         $kktp = get_kktp($subjectId);
 
+        $raporAdjustments = \App\Models\LmsRaporAdjustment::where('subject_id', $subjectId)
+            ->where('school_class_id', $classId)
+            ->where('academic_year_id', $activeYear?->id)
+            ->where('semester_id', $activeSemester?->id)
+            ->get()
+            ->keyBy('student_id');
+
         // 5. Perhitungan Akurat TP & Rapor Akhir per Siswa Menggunakan Unified Service
-        $reportData = $students->map(function ($student) use ($assignments, $submissions, $objectives, $finalScores, $kktp, $subjectId) {
+        $reportData = $students->map(function ($student) use ($assignments, $submissions, $objectives, $finalScores, $raporAdjustments, $kktp, $subjectId) {
             $calc = $this->calculationService->calculateStudentSubjectReport(
                 $student->id,
                 $subjectId,
@@ -454,13 +458,21 @@ class GradebookController extends Controller
                 $kktp
             );
 
+            $adjustment = $raporAdjustments->get($student->id);
+            $effectiveFinalScore = $adjustment ? $adjustment->adjusted_score : $calc['final_score'];
+
             return [
-                'nis'         => $student->nis ?? '-',
-                'name'        => $student->name,
-                'final_score' => $calc['final_score'],
-                'tp_average'  => $calc['tp_average'],
-                'sas_score'   => $calc['sas_score'],
-                'description' => $calc['description'],
+                'nis'                 => $student->nis ?? '-',
+                'name'                => $student->name,
+                'original_score'      => $calc['final_score'],
+                'final_score'         => $effectiveFinalScore,
+                'is_adjusted'         => $adjustment && ((float) $adjustment->adjusted_score !== (float) $calc['final_score']),
+                'adjustment_reason'   => $adjustment?->reason,
+                'tp_average'          => $calc['tp_average'],
+                'sas_score'           => $calc['sas_score'],
+                'description'         => $calc['description'],
+                'highest_description' => $calc['highest_description'] ?? '',
+                'lowest_description'  => $calc['lowest_description'] ?? '',
                 'tp_scores'   => collect($calc['tp_scores'])->map(fn($t) => [
                     'code'           => $t['code'],
                     'description'    => $t['description'],

@@ -433,7 +433,16 @@
     {{-- Deskripsi Capaian Kompetensi --}}
     <div class="description-box">
         <span class="desc-label">Deskripsi Capaian Kompetensi:</span>
-        <span class="desc-text">{{ $student['description'] ?: 'Belum ada data penilaian yang cukup untuk mendeskripsikan capaian kompetensi siswa.' }}</span>
+        @if(!empty($student['highest_description']) || !empty($student['lowest_description']))
+            @if(!empty($student['highest_description']))
+                <div class="desc-text"><strong>Capaian Tertinggi:</strong> {{ $student['highest_description'] }}</div>
+            @endif
+            @if(!empty($student['lowest_description']))
+                <div class="desc-text" style="margin-top:2px;"><strong>Perlu Peningkatan:</strong> {{ $student['lowest_description'] }}</div>
+            @endif
+        @else
+            <span class="desc-text">{{ $student['description'] ?: 'Belum ada data penilaian yang cukup untuk mendeskripsikan capaian kompetensi siswa.' }}</span>
+        @endif
     </div>
 
     {{-- ======================== P5 ======================== --}}

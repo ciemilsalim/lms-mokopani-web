@@ -215,34 +215,19 @@ class RaporCalculationService
             $finalScore = (int) round((float) $sasScore);
         }
 
-        // 6. Generate Kurikulum Merdeka Qualitative Description
-        $description = '';
-        if ($assessedComponents->isNotEmpty() && $allSummativeSubs->isNotEmpty()) {
-            $highest = $assessedComponents->sortByDesc('score')->first();
-            $lowest = $assessedComponents->sortBy('score')->first();
-
-            $highDesc = $highest['description'] ?: $highest['code'];
-            $lowDesc = $lowest['description'] ?: $lowest['code'];
-
-            if ($highest['score'] >= $kktp) {
-                $description = "Menunjukkan penguasaan yang sangat baik dalam hal {$highDesc}.";
-            } else {
-                $description = "Menunjukkan penguasaan yang cukup dalam hal {$highDesc}.";
-            }
-
-            if ($lowest && $lowest['score'] < $kktp && $highest['tp_id'] !== $lowest['tp_id']) {
-                $description .= " Perlu bimbingan lebih lanjut dalam hal {$lowDesc}.";
-            }
-        } else {
-            $description = 'Siswa belum memiliki data penilaian sumatif yang mencukupi untuk membuat deskripsi capaian.';
-        }
+        // 6. Generate Kurikulum Merdeka Qualitative Description via RaporDescriptionService
+        $descResult = app(RaporDescriptionService::class)->evaluateTpScores($tpScoresList, $kktp);
 
         return [
-            'tp_scores'   => $tpScoresList,
-            'tp_average'  => $avgTp,
-            'sas_score'   => ($sasScore !== null && $sasScore !== '') ? (float) $sasScore : null,
-            'final_score' => $finalScore,
-            'description' => $description,
+            'tp_scores'             => $tpScoresList,
+            'tp_average'            => $avgTp,
+            'sas_score'             => ($sasScore !== null && $sasScore !== '') ? (float) $sasScore : null,
+            'final_score'           => $finalScore,
+            'description'           => $descResult['description'],
+            'highest_description'   => $descResult['highest_description'],
+            'lowest_description'    => $descResult['lowest_description'],
+            'optimal_tps'           => $descResult['optimal_tps'],
+            'needs_improvement_tps' => $descResult['needs_improvement_tps'],
         ];
     }
 
